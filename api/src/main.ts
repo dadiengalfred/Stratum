@@ -28,7 +28,7 @@ import { type SnapshotRow, StratumStore } from "./store.ts";
 import { Watcher } from "./watch.ts";
 
 // Stratum runs on the shared backend and reads its .env, which sits above Stratum's own workspace.
-loadRootEnvFile(resolve(import.meta.dirname, "../../.."));
+loadRootEnvFile(resolve(import.meta.dirname, "../.."));
 
 const stratumEnvSchema = z.object({
   STRATUM_API_HOST: z.string().default("127.0.0.1"),

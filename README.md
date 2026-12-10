@@ -86,8 +86,6 @@ falls next?".
 
 ## Screenshots
 
-> _Add 2 to 4 images to `docs/screenshots/` with these names, or change the paths below._
-
 |                                                                                                                      |                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | ![Overview: if one token falls, what falls with it](docs/screenshots/overview.png)                                   | ![Blast radius lab: a shock spreading round by round](docs/screenshots/lab.png) |
@@ -208,15 +206,17 @@ The exact figures for the current snapshot are always on the Validation page.
 
 Everything in this repository was built from 1 Dec 2026 onwards (first commit 10 Dec).
 
-**Shared with our other entries, and not part of this entry's claim:**
+**Reused from our other projects, and not part of this entry's claim:**
 
-- The shared backend packages in the
-  [Nexus-Agent monorepo](https://github.com/dadiengalfred/Nexus-Agent) (`packages/http`,
-  `packages/providers`, `packages/runtime`, `packages/db`): the HTTP client and the CoinGecko and
-  Helius clients.
-- The stress engine from [Keel](https://github.com/dadiengalfred/Keel) (`@keel/core`, model id
-  `keel-aftershock-cp-v2`). Keel uses it to stress one person's wallet; Stratum reuses it as a
-  library on a fixed public set of tokens.
+- `lib/`: general plumbing copied from our
+  [Nexus-Agent](https://github.com/dadiengalfred/Nexus-Agent) repository: the HTTP client
+  (timeouts, retries, rate limits), the CoinGecko and Helius clients, env/logging and the database
+  connection.
+- `engine/`: the stress engine and exposure reader from [Keel](https://github.com/dadiengalfred/Keel)
+  (model id `keel-aftershock-cp-v2`), used as a library. Keel uses it to stress one person's
+  wallet; Stratum runs it on a fixed public set of tokens.
+
+Both are copied in so this repository installs and runs on its own.
 
 **New in Stratum (this entry):**
 
@@ -233,75 +233,51 @@ Everything in this repository was built from 1 Dec 2026 onwards (first commit 10
 
 ## Run it yourself
 
-Stratum shares backend packages with Nexus and reuses Keel's engine, so it runs inside the
-Nexus-Agent monorepo. The folders must sit like this:
-
-```
-Nexus-Agent/                  ← github.com/dadiengalfred/Nexus-Agent
-├── packages/                 ← shared HTTP client, CoinGecko + Helius clients, runtime, db
-├── supabase/migrations/      ← database tables, Stratum's included
-├── .env                      ← your keys (copied from .env.example)
-└── products/
-    ├── keel/                 ← github.com/dadiengalfred/Keel
-    └── stratum/              ← this repository
-```
+This repository has everything it needs: the API, the web app, the database migrations and the
+shared libraries.
 
 ### 1. What you need
 
 - Node.js 24 or newer, and pnpm (`npm install -g pnpm`)
-- Docker (for the local database), or a hosted Postgres / Supabase connection string
+- Docker, for the local database (or any Postgres connection string)
 - A CoinGecko API key (a free Demo key works) and a Helius API key (the free tier works)
 
-### 2. Get the code
+### 2. Get the code and install
 
 ```bash
-git clone https://github.com/dadiengalfred/Nexus-Agent.git
+git clone https://github.com/dadiengalfred/Stratum.git
 ```
 ```bash
-cd Nexus-Agent
-```
-```bash
-git clone https://github.com/dadiengalfred/Keel.git products/keel
-```
-```bash
-git clone https://github.com/dadiengalfred/Stratum.git products/stratum
+cd Stratum && pnpm install && pnpm --dir web install
 ```
 
-### 3. Install
-
-From the `Nexus-Agent` folder:
+### 3. Add your keys
 
 ```bash
-pnpm install
-```
-```bash
-cd products/keel && pnpm install && cd ../stratum && pnpm install
+cp .env.example .env
 ```
 
-### 4. Add your keys
+Open `.env` and fill in `COINGECKO_API_KEY`, `HELIUS_API_KEY` and `DATABASE_URL`. Every other
+setting has a default, explained in the file.
 
-Stratum reads the `.env` file at the **root** of the monorepo. From `products/stratum`, copy the
-template and fill in `COINGECKO_API_KEY`, `HELIUS_API_KEY` and `DATABASE_URL`.
-`products/stratum/.env.example` lists every setting Stratum reads, with its default.
+### 4. Start the database
 
-```bash
-cp ../../.env.example ../../.env
-```
-
-### 5. Start the database
-
-From the monorepo root, start local Supabase (Docker) and create the tables:
+This starts a local Supabase (Postgres) in Docker and creates Stratum's tables from
+`supabase/migrations/`:
 
 ```bash
-cd ../.. && pnpm exec supabase start && pnpm exec supabase db reset
+pnpm exec supabase start
+```
+```bash
+pnpm exec supabase db reset
 ```
 
-For the local database, set
-`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres`.
+For this local database, set
+`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres` in `.env`.
 
-### 6. Run
+### 5. Run
 
-From `products/stratum`. First the checks (lint, typecheck and tests; no network calls):
+First the checks (lint, typecheck and tests; no network calls):
 
 ```bash
 pnpm check
@@ -314,25 +290,35 @@ pages say the first snapshot is still being collected.
 pnpm --filter @stratum/api dev
 ```
 
-Then, in a second terminal from `products/stratum`, the web app on http://127.0.0.1:3200:
+Then, in a second terminal, the web app on http://127.0.0.1:3200:
 
 ```bash
-cd web && pnpm install && pnpm dev
+pnpm --dir web dev
 ```
 
-Useful switches: `STRATUM_COLLECT=false` serves stored data only (no provider calls), and
-`STRATUM_WATCH=false` turns the early warning off.
+Useful switches in `.env`: `STRATUM_COLLECT=false` serves stored data only (no provider calls),
+and `STRATUM_WATCH=false` turns the early warning off.
 
 ---
 
 ## Deploy
 
-- **API:** a Docker image built from the monorepo root, because it links the shared packages:
-  `docker build -f products/stratum/Dockerfile -t stratum-api .` It needs the same environment
-  variables as above. Put a TLS reverse proxy in front of it (we use Caddy).
-- **Web:** a static Vite app in `web/` that deploys to Vercel on its own. Set the project's root
-  directory to `web` and the environment variable `VITE_STRATUM_API_BASE` to your API's URL.
-  `web/vercel.json` sends every path to `index.html`.
+| Part               | Runs on                                       | Address                                |
+| ------------------ | --------------------------------------------- | -------------------------------------- |
+| API (the back end) | Our AWS server, in Docker, behind Caddy (TLS) | https://stratum.34-229-223-86.sslip.io |
+| Web app (the UI)   | Vercel, as a static site built from `web/`    | (see the links at the top)             |
+
+- **API:** a Docker image built from the root of this repository:
+  `docker build -t stratum-api .` It needs the same environment variables as `.env`. Put a TLS
+  reverse proxy in front of it (we use Caddy).
+- **Web:** a static Vite app in `web/`. Vercel only hosts this: it builds `web/` into static files
+  and never runs the API. Pushing to GitHub redeploys the web app only.
+  - The production build reads the API address from `web/.env.production`
+    (`VITE_STRATUM_API_BASE`, a public URL). A value set in Vercel's settings takes priority.
+  - `web/vercel.json` sends every path to `index.html`.
+
+> On Vercel, always set **Root Directory** to `web`. With the repository root instead, Vercel would
+> treat the `api/` folder as serverless functions.
 
 ---
 
@@ -388,13 +374,15 @@ api/src/             Fastify API
 web/src/             Vite + React app (standalone install)
   pages/             one file per page
   lib/               API client, zod schemas, routing, theme
-Dockerfile           API image (build from the monorepo root)
+engine/              Keel's stress engine and exposure reader, used as a library
+lib/                 shared plumbing: http, providers (CoinGecko, Helius), runtime, db, contracts
+supabase/            local Supabase config and the migrations that create Stratum's tables
+Dockerfile           API image (build from this folder)
 .env.example         every setting the API reads
 ```
 
 The database tables (`stratum_snapshots`, `stratum_reports`, `stratum_cases`, `stratum_alerts`)
-are created by migrations in the monorepo's `supabase/migrations/`. Row Level Security is on, and
-only the server reads them.
+are created by `supabase/migrations/`. Row Level Security is on, and only the server reads them.
 
 ---
 

@@ -1,7 +1,10 @@
-# Stratum's backend workspace. It runs on the same backend as Nexus and Keel: the shared packages
-# in ../../packages and Keel's cascade engine (../keel/core) are linked in.
+# Stratum's backend workspace. Everything the API needs is in this repository: lib/ holds the HTTP
+# client, the CoinGecko and Helius clients, env/logging and database packages; engine/ is Keel's
+# cascade engine (github.com/dadiengalfred/Keel, core/), used here as a library.
 # web/ is deliberately outside: it installs on its own so Vercel can build it from this repo alone.
 packages:
+  - "lib/*"
+  - "engine"
   - "core"
   - "api"
 

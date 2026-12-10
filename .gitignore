@@ -7,3 +7,5 @@ coverage/
 .env.*
 !.env.example
 .vercel
+# Public API address for production web builds (no secrets in it)
+!web/.env.production

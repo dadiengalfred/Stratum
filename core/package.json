@@ -11,9 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@keel/core": "link:../../keel/core",
-    "@repo/contracts": "link:../../../packages/contracts",
-    "@repo/providers": "link:../../../packages/providers",
+    "@keel/core": "workspace:*",
+    "@repo/contracts": "workspace:*",
+    "@repo/providers": "workspace:*",
     "zod": "^4.6.7"
   }
 }
