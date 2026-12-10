@@ -12,7 +12,7 @@ No sign-in, no wallet connection. Everything it shows is public chain and market
 
 |                     |                                                                                                           |
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
-| **Live app**        | _add the Vercel link here_                                                                                |
+| **Live app**        | https://stratum-three-xi.vercel.app (no sign-in)                                                          |
 | **Public API**      | https://stratum.34-229-223-86.sslip.io (try [`/v1/meta`](https://stratum.34-229-223-86.sslip.io/v1/meta)) |
 | **Demo video**      | _add the link here (3 minutes or less)_                                                                   |
 | **Hackathon track** | Long Tail: Analytics, Data & Media                                                                        |
@@ -306,7 +306,7 @@ and `STRATUM_WATCH=false` turns the early warning off.
 | Part               | Runs on                                       | Address                                |
 | ------------------ | --------------------------------------------- | -------------------------------------- |
 | API (the back end) | Our AWS server, in Docker, behind Caddy (TLS) | https://stratum.34-229-223-86.sslip.io |
-| Web app (the UI)   | Vercel, as a static site built from `web/`    | (see the links at the top)             |
+| Web app (the UI)   | Vercel, as a static site built from `web/`    | https://stratum-three-xi.vercel.app    |
 
 - **API:** a Docker image built from the root of this repository:
   `docker build -t stratum-api .` It needs the same environment variables as `.env`. Put a TLS
