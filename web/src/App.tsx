@@ -343,11 +343,15 @@ export default function App() {
           }}
         >
           <span>
-            Market data from{" "}
+            Data provided by{" "}
             <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">
               CoinGecko
             </a>{" "}
-            · on-chain data from Helius · quotes from Jupiter{meta && ` · ${meta.model}`}
+            · On-chain data provided by{" "}
+            <a href="https://www.geckoterminal.com" target="_blank" rel="noopener noreferrer">
+              GeckoTerminal
+            </a>{" "}
+            · holders from Helius · quotes from Jupiter{meta && ` · ${meta.model}`}
           </span>
           <span>Research tool. Conditional scenarios, not forecasts or financial advice.</span>
         </footer>
