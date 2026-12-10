@@ -1,0 +1,9 @@
+# Stratum's backend workspace. It runs on the same backend as Nexus and Keel: the shared packages
+# in ../../packages and Keel's cascade engine (../keel/core) are linked in.
+# web/ is deliberately outside: it installs on its own so Vercel can build it from this repo alone.
+packages:
+  - "core"
+  - "api"
+
+allowBuilds:
+  esbuild: true

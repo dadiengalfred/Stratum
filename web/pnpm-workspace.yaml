@@ -1,0 +1,2 @@
+# Standalone install: the web app depends on nothing outside this folder.
+packages: []

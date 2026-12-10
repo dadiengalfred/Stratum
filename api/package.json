@@ -1,0 +1,28 @@
+{
+  "name": "@stratum/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@keel/core": "link:../../keel/core",
+    "@repo/contracts": "link:../../../packages/contracts",
+    "@repo/db": "link:../../../packages/db",
+    "@repo/http": "link:../../../packages/http",
+    "@repo/providers": "link:../../../packages/providers",
+    "@repo/runtime": "link:../../../packages/runtime",
+    "@stratum/core": "workspace:*",
+    "fastify": "^5.12.8",
+    "postgres": "^4.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "pino": "^10.4.0"
+  }
+}
