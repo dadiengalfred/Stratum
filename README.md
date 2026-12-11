@@ -14,7 +14,7 @@ No sign-in, no wallet connection. Everything it shows is public chain and market
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
 | **Live app**        | https://stratum-three-xi.vercel.app (no sign-in)                                                          |
 | **Public API**      | https://stratum.34-229-223-86.sslip.io (try [`/v1/meta`](https://stratum.34-229-223-86.sslip.io/v1/meta)) |
-| **Demo video**      | _add the link here (3 minutes or less)_                                                                   |
+| **Demo video**      | https://youtu.be/w1mm5TUNlVE                                                                              |
 | **Hackathon track** | Long Tail: Analytics, Data & Media                                                                        |
 
 > Research tool. Results are conditional scenarios, not forecasts or financial advice.
