@@ -11,7 +11,8 @@ import {
 } from "./exposure.ts";
 import { formatUnits } from "./units.ts";
 
-export const ENGINE_MODEL = "keel-aftershock-cp-v2";
+// Stratum names its own copy so its snapshots and reports are not mistaken for Keel output.
+export const ENGINE_MODEL = "stratum-cascade-cp-v2";
 export const SWAP_FEE = 0.003;
 export const MAX_ROUNDS = 5;
 export const ALPHA_GRID = [0, 0.1, 0.3, 0.6] as const;

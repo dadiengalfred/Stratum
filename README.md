@@ -214,7 +214,7 @@ Everything in this repository was built from 1 Dec 2026 onwards (first commit 10
   (timeouts, retries, rate limits), the CoinGecko and Helius clients, env/logging and the database
   connection.
 - `engine/`: the stress engine and exposure reader from [Keel](https://github.com/dadiengalfred/Keel)
-  (model id `keel-aftershock-cp-v2`), used as a library. Keel uses it to stress one person's
+  (Stratum's copy has model id `stratum-cascade-cp-v2`), used as a library. Keel uses it to stress one person's
   wallet; Stratum runs it on a fixed public set of tokens.
 
 Both are copied in so this repository installs and runs on its own.
