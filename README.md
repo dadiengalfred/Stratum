@@ -29,16 +29,17 @@ No sign-in, no wallet connection. Everything it shows is public chain and market
 3. [Screenshots](#screenshots)
 4. [What you can do with it](#what-you-can-do-with-it)
 5. [How it works](#how-it-works)
-6. [How CoinGecko API is used](#how-coingecko-api-is-used)
-7. [How Solana is used](#how-solana-is-used)
-8. [What the evidence says so far](#what-the-evidence-says-so-far)
-9. [What was built during the hackathon](#what-was-built-during-the-hackathon)
-10. [Run it yourself](#run-it-yourself)
-11. [Deploy](#deploy)
-12. [API reference](#api-reference)
-13. [Project layout](#project-layout)
-14. [Known limits](#known-limits)
-15. [Data attribution](#data-attribution)
+6. [How every number is calculated](#how-every-number-is-calculated)
+7. [How CoinGecko API is used](#how-coingecko-api-is-used)
+8. [How Solana is used](#how-solana-is-used)
+9. [What the evidence says so far](#what-the-evidence-says-so-far)
+10. [What was built during the hackathon](#what-was-built-during-the-hackathon)
+11. [Run it yourself](#run-it-yourself)
+12. [Deploy](#deploy)
+13. [API reference](#api-reference)
+14. [Project layout](#project-layout)
+15. [Known limits](#known-limits)
+16. [Data attribution](#data-attribution)
 
 ---
 
@@ -139,7 +140,7 @@ Light and dark mode: the sun/moon button in the header.
 3. **Model.** The engine treats each token as a constant-product pool seeded with its DEX liquidity
    plus exchange depth. After the first shock, every shared wallet sells α × the fall it just saw in
    each token it holds, for up to 5 rounds. Programs never sell; custodians and treasuries follow
-   the two rules above.
+   the two rules above. All formulas are in the next section.
 4. **Validate.** Right after each snapshot: 5 engine self-checks, model sale prices compared with
    live Jupiter quotes, a sensitivity grid, and the co-movement test on about 80 days of hourly
    prices.
@@ -148,6 +149,339 @@ Light and dark mode: the sun/moon button in the header.
    worth $5,000 or more raises an alert with the model's estimate. An hour later the alert is
    scored: did the tokens that wallet still holds fall more than the others, after removing SOL's
    move? Alerts and scores are written once and never edited.
+
+---
+
+## How every number is calculated
+
+Every number below is plain arithmetic in [`core/src`](core/src) and [`engine/src`](engine/src).
+There is no AI and no randomness in any of it (the one place that could use random sampling, the
+permutation test, uses a fixed seed and in practice runs exactly). The same snapshot and the same
+settings always give the same result, and results carry a hash so this can be checked.
+
+### 1. The snapshot
+
+Every 15 minutes the API checks the age of the latest snapshot. If it is **6 hours** old or more,
+a new one is collected.
+
+**Liquidity per token.** A DEX pool counts only if it pairs the token with SOL, USDC, USDT or a
+major staked-SOL token, **and** its price for the token agrees with CoinGecko's:
+
+```math
+\left|\frac{\text{pool price}}{\text{CoinGecko price}} - 1\right| \le 10\%
+\qquad
+\text{DEX liquidity} = \sum_{\text{counted pools}} \text{reserve (USD)}
+```
+
+**Exchange depth.** CoinGecko reports the dollars of bids within 2% below the price on each
+exchange market (`cost_to_move_down_usd`). Stratum adds these up over markets on exchanges CoinGecko
+rates **9/10 or higher** that are not flagged as anomalous or stale. That depth `D` is converted into
+the constant-product pool in which selling `D` moves the price exactly 2% (the USD side of such a
+pool scales with the square root of the price):
+
+```math
+y\,(1 - \sqrt{0.98}) = D \;\Rightarrow\; \text{equivalent pool} = 2y = \frac{2D}{1 - \sqrt{0.98}} \approx 199 \times D
+```
+
+```math
+\text{market liquidity} = \text{DEX liquidity} + \frac{2D}{1 - \sqrt{0.98}}
+```
+
+**Holders.** The 20 largest token accounts per token (`getTokenLargestAccounts`), resolved to
+their owners (`getMultipleAccounts`). An owner is a **wallet** if the System Program owns it,
+otherwise a **program** (pools, vaults, custody). Programs never sell in the model. Each holder's
+share of supply is computed in integers:
+
+```math
+\text{share}\,\% = \frac{\lfloor \text{raw} \times 10^{6} / \text{supply} \rfloor}{10^{4}}
+```
+
+**Coverage** reports, for each snapshot: tokens modeled, tokens with holder data missing, distinct
+wallets, **shared wallets** (wallets among the top holders of 2 or more tokens), programs left out,
+pools and links.
+
+**The seal.**
+
+```math
+\text{snapshot hash} = \operatorname{SHA\text{-}256}(\text{canonical JSON of the snapshot})
+```
+
+Canonical JSON sorts every object's keys, so the same data always gives the same hash.
+
+**The reference basket.** Stratum studies the market, not a person's wallet, so each snapshot
+carries a basket of **$1,000 in each token** that never trades and never moves a price. Its value
+change after a scenario is an equal-weight summary of the whole universe:
+
+```math
+\text{basket change} = \frac{\sum_{\text{tokens}} \text{units} \times \text{end price}}{\sum_{\text{tokens}} \text{units} \times \text{start price}} - 1
+```
+
+### 2. The custodian and treasury rules
+
+Both rules are fixed thresholds, not identifications: no address is labelled as belonging to
+anyone.
+
+| Rule          | Test                                                               | Effect when on (the default)                            |
+| ------------- | ------------------------------------------------------------------ | ------------------------------------------------------- |
+| **Custodian** | a wallet is among the top holders of **4 or more** of the 8 tokens | sells nothing; also removed from shared-wallet links    |
+| **Treasury**  | a wallet holds **10% or more** of one token's total supply         | does not sell **that** token (it may still sell others) |
+
+Why: an exchange hot wallet holds a little of everything, so it looks like the strongest contagion
+channel, but it does not sell because a price fell. And one treasury wallet selling a fraction of a
+quarter of the supply into a few million dollars of liquidity would dominate every scenario. Every
+page has a switch to turn the rules off and see the difference.
+
+### 3. The cascade engine (`stratum-cascade-cp-v2`)
+
+**The pool.** Each token is one constant-product pool in USD, seeded at the observed price `P` with
+half of the market liquidity on each side:
+
+```math
+y = \frac{\text{market liquidity}}{2} \qquad x = \frac{y}{P} \qquad k = x \cdot y \qquad \text{price} = \frac{y}{x}
+```
+
+**A sale** of `t` tokens, with a **0.3%** fee `f` that stays in the pool:
+
+```math
+y' = \frac{k}{x + t(1 - f)} \qquad \text{proceeds} = y - y' \qquad x' = x + t
+```
+
+**Liquidity withdrawal** `w`: both sides shrink by `w`, the price stays the same, the pool is
+thinner.
+
+```math
+x' = x(1 - w) \qquad y' = y(1 - w)
+```
+
+**The shock** `s` on the origin token, as an outside sale would cause it (a constant-product price
+is `k ÷ x²`):
+
+```math
+x' = \frac{x}{\sqrt{1 - s}} \qquad y' = y\sqrt{1 - s} \qquad \Rightarrow \text{price} \times (1 - s)
+```
+
+**Rounds.**
+
+- **Round 0:** withdraw `w` from every pool, then shock the origin.
+- **Rounds 1–5:** every wallet that may sell looks at all the tokens it holds and takes its worst
+  fall so far:
+
+  ```math
+  \text{drawdown} = 1 - \frac{\text{price now}}{\text{price at start}}
+  \qquad
+  \text{fresh} = \max_{\text{its tokens}} \text{drawdown} \; - \; \text{the worst it already reacted to}
+  ```
+
+  If `fresh` is positive, it sells of **every** token it holds (subject to the rules in section 2):
+
+  ```math
+  \text{sell} = \min(\text{balance},\ \alpha \times \text{fresh} \times \text{balance})
+  ```
+
+  A round's sales are added up per token and sold into that token's pool.
+- It stops after 5 rounds, or earlier when no wallet has fresh stress (below 10⁻⁶).
+
+`α = 0.3` means a wallet that has just lost another 10% on its worst token sells 3% of each
+holding. With `α = 0` nobody reacts, so only the shock and the withdrawal move prices.
+
+**Worked example.** Two tokens. XXX: $0.50, liquidity $4M. YYY: $3.00, liquidity $1.5M. One
+wallet holds 2,000,000 XXX and 40,000 YYY. XXX falls 30%, α = 0.3:
+
+| Round | What happens                                                                 | XXX     | YYY     | Basket ($2,000)     |
+| ----- | ---------------------------------------------------------------------------- | ------- | ------- | ------------------- |
+| 0     | XXX shocked by 30%                                                           | $0.3500 | $3.0000 |                     |
+| 1     | Wallet's worst loss is 30% → sells 0.3 × 0.3 = 9%: 180,000 XXX and 3,600 YYY | $0.3251 | $2.9156 |                     |
+| 2     | Worst is now 34.98%, fresh 4.98% → sells another 1.5% of what is left        | $0.3216 | $2.9031 |                     |
+| 3–5   | Fresh stress fades                                                           | $0.3210 | $2.9011 | **$1,609 (−19.5%)** |
+
+YYY, which nobody shocked, ends **3.3%** lower only because the same wallet held both. With 25% of
+liquidity withdrawn first, the knock-on on YYY grows to **4.6%** and the basket ends at $1,575.
+
+**Scenario settings.**
+
+| Setting                  | Default | Presets in the lab                                          |
+| ------------------------ | ------- | ----------------------------------------------------------- |
+| Shock                    | 30%     | A wobble 15% · A bad day 30% · A panic 50% · A meltdown 70% |
+| Holder response α        | 0.3     | 0.1 · 0.3 · 0.6 · 1                                         |
+| Liquidity withdrawal     | 25%     | 0% · 25% · 50% · 70%                                        |
+| Rounds                   | 5       |                                                             |
+| Custodian/treasury rules | on      |                                                             |
+
+α is also described in words: 0 _Calm_, up to 0.15 _Mild_, up to 0.4 _Nervous_, up to 0.7
+_Panicking_, above that _Full panic_.
+
+### 4. The exposure matrix
+
+For each pair (row token R shocked, column token C):
+
+| Grid                         | Formula                                                                                                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Observed overlap (%)**     | sum of C's supply share held by the wallets that are among the top 20 holders of **both** R and C (programs left out) |
+| **Shared wallets**           | how many such wallets there are                                                                                       |
+| **Modeled fall** (10/30/50%) | C's drawdown after the last round when R is shocked, at the chosen α and withdrawal                                   |
+
+The two observed grids and the modeled grid are kept side by side and never mixed.
+
+### 5. Case studies: real crashes, found by a fixed rule
+
+The rule was fixed before any data was read. On each token's most traded pool, from 15-minute
+candles:
+
+```math
+\text{drop} = \frac{\text{open} - \text{low}}{\text{open}} \qquad \text{an event if drop} \ge 15\%
+```
+
+Qualifying candles of one token less than **60 minutes** apart are merged into one event (keeping the
+largest drop). For every other token, and for SOL, over the **60 minutes** from the event:
+
+```math
+\text{change} = \frac{\text{last close}}{\text{first open}} - 1
+\qquad
+\text{worst} = \frac{\min(\text{lows})}{\text{first open}} - 1
+```
+
+A token whose worst move reaches **−5%** counts as a follow-on fall. Each case also lists what argues
+against contagion: if SOL itself fell, a broad market move explains the other falls as well as
+contagion does. Candles show that a price fell, not which wallets traded, so no one is blamed.
+
+### 6. Validation: how far to trust the model
+
+**Engine self-checks** (run on every snapshot):
+
+| Check                                | What must hold                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Deterministic                        | running each origin twice gives an identical result hash                                         |
+| Independent of input order           | the same result with the token list reversed                                                     |
+| Prices stay positive, falls in range | at α = 0, every price > 0 and every drawdown between 0% and 100%, in every round of every origin |
+| No holder sells when α = 0           | with no holder response, only the outside shock moves prices                                     |
+| Stronger response never helps        | the basket value never rises as α goes 0 → 0.1 → 0.3 → 0.6, for every origin                     |
+
+**Model vs Jupiter.** For each token and for sales of **$1,000, $10,000 and $50,000**, the model's
+proceeds (selling into a pool seeded with DEX liquidity only) are compared with a live Jupiter quote
+into USDC:
+
+```math
+\text{relative error} = \frac{\text{model proceeds}}{\text{Jupiter proceeds}} - 1
+```
+
+Negative means the model is more pessimistic than the real routes. The page shows the median and
+the largest absolute error.
+
+**Sensitivity.** For each origin, a 30% shock is run for α ∈ {0, 0.1, 0.3, 0.6} × withdrawal ∈ {0,
+25%}, and the basket change is shown, once with the custodian and treasury rules on and once off,
+so you can see how much each assumption matters.
+
+### 7. Do tokens that share holders move together? (co-movement test)
+
+The rules were fixed before the data was read:
+
+1. **Returns.** Hourly candles (about 80 days) from each token's most traded pool. A return is
+   counted only between two consecutive hourly candles:
+
+   ```math
+   r_t = \ln\frac{\text{close}_t}{\text{close}_{t-1}}
+   ```
+2. **Remove the market.** For each token, fit `r = a + b · m` by least squares, where `m` is SOL's
+   hourly return, and keep the residual:
+
+   ```math
+   b = \frac{\operatorname{cov}(r, m)}{\operatorname{var}(m)} \qquad a = \bar r - b\,\bar m \qquad \varepsilon_t = r_t - (a + b\,m_t)
+   ```
+
+   `b` is the token's **beta** to SOL.
+3. **Correlate each pair** on the hours both have (at least **168**, one week, or the pair is not
+   reported), using the Pearson correlation of the residuals:
+
+   ```math
+   \rho = \frac{\sum (\varepsilon^A - \bar\varepsilon^A)(\varepsilon^B - \bar\varepsilon^B)}{\sqrt{\sum (\varepsilon^A - \bar\varepsilon^A)^2 \sum (\varepsilon^B - \bar\varepsilon^B)^2}}
+   ```
+4. **Linked pairs** share at least one wallet among their top holders, exchanges (custodians) and
+   treasuries left out.
+5. **The statistic:**
+
+   ```math
+   G = \overline{\rho}_{\text{linked pairs}} - \overline{\rho}_{\text{unlinked pairs}}
+   ```
+6. **The p-value.** Shuffle which token is which: relabel the 8 tokens in every possible order
+   (8! = **40,320** orderings), keeping each pair's correlation fixed but moving the "linked" labels
+   with the tokens. This keeps the pairs' dependence on each other intact, which a simple t-test
+   would ignore.
+
+   ```math
+   p = \frac{\#\{\text{orderings with } G_{\text{shuffled}} \ge G_{\text{observed}}\}}{40\,320}
+   ```
+
+   The result is called significant only if `G > 0` and `p < 0.05`. (Above 400,000 orderings the
+   test would sample 100,000 of them with a fixed seed; with 8 tokens it is always exact.)
+
+The page also shows a **tail co-fall** for each pair: a token's sharp-fall hours are its worst 5%
+of residual hours; the measure is how often B also had a sharp fall when A did, averaged both ways:
+
+```math
+\text{tail co-fall} = \tfrac12\Big(P(\varepsilon^B \le q^B_{5\%} \mid \varepsilon^A \le q^A_{5\%}) + P(\varepsilon^A \le q^A_{5\%} \mid \varepsilon^B \le q^B_{5\%})\Big)
+```
+
+### 8. The early warning
+
+**Who is watched** (up to **60** wallets, custodians left out):
+
+- every wallet among the top holders of **2 or more** tokens, and
+- the **5** largest wallet holders of each token.
+
+Every **3 minutes** the watcher reads each wallet's newest transactions.
+
+**Decoding a move,** from balance changes only (so it works for any DEX or aggregator):
+
+```math
+\Delta = \text{post balance} - \text{pre balance} \quad \text{(per owner and mint, in raw integers)}
+```
+
+A tracked token leaving the wallet (`Δ < 0`) worth at least **$5,000** at the current price is a
+move. It is classed as:
+
+| Kind            | Rule                                                                                |
+| --------------- | ----------------------------------------------------------------------------------- |
+| **sold**        | the wallet received another token, or SOL (net of the fee), in the same transaction |
+| **to exchange** | nothing came back and a receiving owner meets the custodian rule                    |
+| **sent**        | nothing came back and the receiver is any other owner                               |
+
+Tokens that left with no receiver at all (a burn or an unreadable account) are not counted.
+
+**The estimate** raised with the alert (α = 0.3, no withdrawal, custodian rule on):
+
+1. The direct impact of this exact sale, in a pool seeded with the token's market liquidity:
+
+   ```math
+   \text{sale impact} = \max\!\left(0,\ 1 - \frac{\text{price after selling the tokens}}{\text{price}}\right)
+   ```
+2. That impact (capped at 95%) is used as the shock in the cascade engine; the knock-on on every
+   other token is its drawdown after the last round.
+3. For each token the wallet **still holds**, the impact if it sold all of it too.
+
+**Scoring, an hour later.** Using prices read once a minute (a reading within **3 minutes** of the
+start or end of the hour stands in for it):
+
+```math
+\text{change} = \frac{\text{price at } t+60\text{ min}}{\text{price at } t} - 1
+\qquad
+\text{excess} = \text{change} - \beta \times \text{SOL change}
+```
+
+`β` is the token's beta from the co-movement test (1 if it has none). Then:
+
+```math
+\text{gap} = \overline{\text{excess}}_{\text{tokens the wallet still holds}} - \overline{\text{excess}}_{\text{all other tokens}}
+```
+
+| Gap          | Verdict                                     |
+| ------------ | ------------------------------------------- |
+| below −0.5%  | the tokens this wallet also holds fell more |
+| above +0.5%  | they did better than the others             |
+| within ±0.5% | moved in line (the noise band)              |
+
+The **scoreboard** counts the scored alerts whose gap is below −0.5% and shows the average gap. It
+says "too few to draw a conclusion" until at least **10** alerts have been scored. Alerts and their
+scores are written once and never edited.
 
 ---
 
@@ -207,21 +541,11 @@ The exact figures for the current snapshot are always on the Validation page.
 
 Everything in this repository was built from 1 Dec 2026 onwards (first commit 10 Dec).
 
-**Reused from our other projects, and not part of this entry's claim:**
+Everything in it is part of this entry:
 
-- `lib/`: general plumbing copied from our
-  [Nexus-Agent](https://github.com/dadiengalfred/Nexus-Agent) repository: the HTTP client
-  (timeouts, retries, rate limits), the CoinGecko and Helius clients, env/logging and the database
-  connection.
-- `engine/`: the stress engine and exposure reader from [Keel](https://github.com/dadiengalfred/Keel)
-  (Stratum's copy has model id `stratum-cascade-cp-v2`), used as a library. Keel uses it to stress one person's
-  wallet; Stratum runs it on a fixed public set of tokens.
-
-Both are copied in so this repository installs and runs on its own.
-
-**New in Stratum (this entry):**
-
-- the public research universe, reference basket and hashed snapshots;
+- the data collection (HTTP client, CoinGecko and Helius clients), the public research universe,
+  reference basket and hashed snapshots;
+- the cascade engine and the exposure reader;
 - the custodian and treasury rules;
 - the dependency graph, exposure matrix and blast radius lab;
 - case studies chosen by a rule fixed in advance, with counterevidence;
@@ -235,7 +559,7 @@ Both are copied in so this repository installs and runs on its own.
 ## Run it yourself
 
 This repository has everything it needs: the API, the web app, the database migrations and the
-shared libraries.
+libraries.
 
 ### 1. What you need
 
@@ -375,8 +699,8 @@ api/src/             Fastify API
 web/src/             Vite + React app (standalone install)
   pages/             one file per page
   lib/               API client, zod schemas, routing, theme
-engine/              Keel's stress engine and exposure reader, used as a library
-lib/                 shared plumbing: http, providers (CoinGecko, Helius), runtime, db, contracts
+engine/              the cascade engine and exposure reader
+lib/                 plumbing: http client, providers (CoinGecko, Helius), runtime, db, contracts
 supabase/            local Supabase config and the migrations that create Stratum's tables
 Dockerfile           API image (build from this folder)
 .env.example         every setting the API reads

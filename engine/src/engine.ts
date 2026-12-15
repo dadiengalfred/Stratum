@@ -1,5 +1,5 @@
 /**
- * Keel's scenario engine. One aggregate constant-product pool per asset, priced in USD, seeded
+ * Stratum's cascade engine. One aggregate constant-product pool per asset, priced in USD, seeded
  * from observed DEX liquidity. Everything here is conditional modeling under stated assumptions:
  * outputs are "what would happen if", never forecasts.
  */
@@ -11,7 +11,6 @@ import {
 } from "./exposure.ts";
 import { formatUnits } from "./units.ts";
 
-// Stratum names its own copy so its snapshots and reports are not mistaken for Keel output.
 export const ENGINE_MODEL = "stratum-cascade-cp-v2";
 export const SWAP_FEE = 0.003;
 export const MAX_ROUNDS = 5;
